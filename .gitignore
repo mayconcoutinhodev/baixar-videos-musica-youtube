@@ -1,0 +1,17 @@
+node_modules/
+downloads/
+port.txt
+
+# Binários — baixe manualmente (veja o README)
+ffmpeg/
+
+# Arquivos pessoais / temporários
+lista.txt
+lista*.txt
+cookies.txt
+debug.json
+musicas nome.md
+img/
+
+# Scripts legados Python
+*.py

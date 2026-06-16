@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Baixador de Música</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0d0d10;
+      --surface: #17171d;
+      --surface2: #1e1e26;
+      --border: #2a2a36;
+      --accent: #7c3aed;
+      --accent-h: #9f5ef8;
+      --text: #e0e0ec;
+      --muted: #7070a0;
+      --ok: #22c55e;
+      --err: #ef4444;
+      --mp3-bg: #172554; --mp3-fg: #93c5fd;
+      --mp4-bg: #3b1f6e; --mp4-fg: #c4b5fd;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      transition: padding-bottom .2s;
+    }
+    body.player-open { padding-bottom: 80px; }
+
+    /* ── Header ── */
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 0 24px;
+      height: 52px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    header svg { color: var(--accent-h); }
+    header h1 { font-size: 17px; font-weight: 600; }
+    header .local-badge {
+      margin-left: auto;
+      font-size: 11px;
+      color: var(--ok);
+      background: #052e16;
+      border: 1px solid #166534;
+      padding: 2px 10px;
+      border-radius: 999px;
+    }
+
+    /* ── Nav ── */
+    nav {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 0 24px;
+      display: flex;
+      gap: 2px;
+    }
+    nav button {
+      background: none;
+      border: none;
+      color: var(--muted);
+      padding: 10px 16px;
+      font-size: 14px;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      transition: color 0.15s, border-color 0.15s;
+    }
+    nav button:hover { color: var(--text); }
+    nav button.active { color: var(--accent-h); border-bottom-color: var(--accent-h); }
+
+    /* ── Layout ── */
+    .layout {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 20px 20px 40px;
+      display: grid;
+      grid-template-columns: 1fr 300px;
+      gap: 20px;
+      align-items: start;
+    }
+    @media (max-width: 720px) { .layout { grid-template-columns: 1fr; } }
+
+    .panel { display: none; }
+    .panel.active { display: block; }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+    .card-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: .07em;
+      margin-bottom: 14px;
+    }
+
+    input[type="text"], textarea {
+      width: 100%;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 9px 13px;
+      border-radius: 8px;
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    input[type="text"]:focus, textarea:focus { border-color: var(--accent); }
+    textarea { resize: vertical; min-height: 220px; font-family: 'Cascadia Code','Fira Code',monospace; font-size: 13px; line-height: 1.6; }
+    ::placeholder { color: var(--muted); }
+
+    .row { display: flex; gap: 8px; }
+    .row input { flex: 1; }
+
+    .btn {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      padding: 9px 20px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background .15s;
+    }
+    .btn:hover { background: var(--accent-h); }
+    .btn:disabled { opacity: .45; cursor: not-allowed; }
+    .btn.sm { padding: 5px 12px; font-size: 12px; }
+    .btn.ghost {
+      background: none;
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .btn.ghost:hover { border-color: var(--accent); color: var(--accent-h); background: none; }
+
+    /* ── Formato toggle ── */
+    .fmt-toggle {
+      display: inline-flex;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .fmt-toggle button {
+      background: none;
+      border: none;
+      color: var(--muted);
+      padding: 6px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background .15s, color .15s;
+      letter-spacing: .03em;
+    }
+    .fmt-toggle button.active-mp3 { background: var(--mp3-bg); color: var(--mp3-fg); }
+    .fmt-toggle button.active-mp4 { background: var(--mp4-bg); color: var(--mp4-fg); }
+
+    /* ── Resultados de busca ── */
+    .results { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
+    .result {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      background: var(--surface2);
+      border-radius: 8px;
+      padding: 9px 10px;
+      border: 1px solid transparent;
+      transition: border-color .15s;
+    }
+    .result:hover { border-color: var(--border); }
+    .result img { width: 84px; height: 48px; object-fit: cover; border-radius: 4px; flex-shrink: 0; background: var(--border); }
+    .result .info { flex: 1; min-width: 0; }
+    .result .info .title { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .result .info .meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .result .dl-group { display: flex; gap: 4px; flex-shrink: 0; }
+
+    /* ── Jobs ── */
+    .job-list { display: flex; flex-direction: column; }
+    .job {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+    }
+    .job:last-child { border-bottom: none; }
+    .job .jname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+    .job .jerr { font-size: 11px; color: var(--err); max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .job .jprog { font-size: 11px; color: var(--accent-h); flex-shrink: 0; min-width: 32px; text-align: right; }
+
+    .badge {
+      font-size: 11px; font-weight: 600;
+      padding: 2px 8px; border-radius: 999px;
+      flex-shrink: 0;
+    }
+    .badge.done       { background: #052e16; color: #4ade80; }
+    .badge.error      { background: #450a0a; color: #fca5a5; }
+    .badge.downloading { background: #172554; color: #93c5fd; }
+    .badge.searching   { background: #172554; color: #93c5fd; }
+    .badge.queued      { background: #2d2108; color: #fcd34d; }
+    .badge.mp3 { background: var(--mp3-bg); color: var(--mp3-fg); }
+    .badge.mp4 { background: var(--mp4-bg); color: var(--mp4-fg); }
+
+    /* ── Arquivos ── */
+    .file-list { display: flex; flex-direction: column; }
+    .file {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .file:last-child { border-bottom: none; }
+    .file .fname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 13px; }
+    .file .fsize { font-size: 11px; color: var(--muted); flex-shrink: 0; }
+    .file .file-actions { display: flex; gap: 4px; flex-shrink: 0; }
+
+    /* ── Player de áudio (rodapé fixo) ── */
+    #audio-bar {
+      position: fixed;
+      bottom: 0; left: 0; right: 0;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      padding: 10px 20px;
+      display: none;
+      align-items: center;
+      gap: 14px;
+      z-index: 50;
+      backdrop-filter: blur(8px);
+    }
+    #audio-bar .now-playing {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      width: 220px;
+      flex-shrink: 0;
+    }
+    #audio-bar .music-icon {
+      width: 36px; height: 36px;
+      background: var(--accent);
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      flex-shrink: 0;
+    }
+    #audio-bar .track-name {
+      font-size: 13px;
+      font-weight: 500;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    #audio-bar audio {
+      flex: 1;
+      min-width: 0;
+      height: 36px;
+      accent-color: var(--accent-h);
+    }
+    #audio-bar .close-btn {
+      background: none;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 18px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      flex-shrink: 0;
+      transition: color .15s;
+    }
+    #audio-bar .close-btn:hover { color: var(--text); }
+
+    /* ── Modal de vídeo ── */
+    #video-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,.85);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 60;
+      padding: 20px;
+    }
+    #video-modal .vbox {
+      background: #000;
+      border-radius: 12px;
+      overflow: hidden;
+      width: 100%;
+      max-width: 960px;
+      box-shadow: 0 24px 64px rgba(0,0,0,.8);
+    }
+    #video-modal .vheader {
+      background: var(--surface);
+      padding: 10px 16px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    #video-modal .vheader .vtitle {
+      flex: 1;
+      font-size: 13px;
+      font-weight: 500;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    #video-modal .vclose {
+      background: none;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 20px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      transition: color .15s;
+      flex-shrink: 0;
+    }
+    #video-modal .vclose:hover { color: var(--text); }
+    #video-modal video {
+      width: 100%;
+      display: block;
+      max-height: 75vh;
+      background: #000;
+    }
+
+    /* ── Misc ── */
+    .empty { color: var(--muted); font-size: 13px; text-align: center; padding: 20px 0; }
+
+    .spin {
+      display: inline-block;
+      width: 12px; height: 12px;
+      border: 2px solid var(--border);
+      border-top-color: var(--accent-h);
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+      flex-shrink: 0;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    #toasts { position: fixed; bottom: 90px; right: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 99; }
+    .toast {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      max-width: 320px;
+      animation: tin .2s ease;
+    }
+    .toast.ok  { border-color: var(--ok); }
+    .toast.err { border-color: var(--err); }
+    @keyframes tin { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:translateY(0); } }
+
+    .bulk-meta { font-size: 12px; color: var(--muted); margin-top: 8px; }
+
+    #queue-badge {
+      background: var(--accent);
+      color: #fff;
+      font-size: 11px;
+      padding: 0 6px;
+      border-radius: 999px;
+      margin-left: 6px;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>
+  </svg>
+  <h1>Baixador de Música</h1>
+  <span class="local-badge">● somente local</span>
+</header>
+
+<nav>
+  <button class="active" onclick="tab('search',this)">Buscar</button>
+  <button onclick="tab('bulk',this)">Lista em Massa</button>
+  <button onclick="tab('files',this)">Arquivos</button>
+</nav>
+
+<div class="layout">
+  <div>
+
+    <!-- ─── BUSCAR ─── -->
+    <div id="panel-search" class="panel active">
+      <div class="card">
+        <div class="card-title">Buscar no YouTube</div>
+        <div class="row">
+          <input id="sq" type="text" placeholder="Nome da música, artista ou link do YouTube..." onkeydown="if(event.key==='Enter')search()" />
+          <button class="btn" id="sbtn" onclick="search()">Buscar</button>
+        </div>
+        <div id="sresults" class="results"></div>
+      </div>
+    </div>
+
+    <!-- ─── LISTA EM MASSA ─── -->
+    <div id="panel-bulk" class="panel">
+      <div class="card">
+        <div class="card-title">Baixar lista de músicas</div>
+        <p style="font-size:13px;color:var(--muted);margin-bottom:12px;">
+          Uma música por linha. O sistema vai buscar e baixar automaticamente.
+        </p>
+        <textarea id="bulktxt" placeholder="Skyfall&#10;Bohemian Rhapsody&#10;Stairway to Heaven&#10;..." oninput="bulkCount()"></textarea>
+        <div class="bulk-meta" id="bulkmeta"></div>
+        <div style="margin-top:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+          <div class="fmt-toggle">
+            <button id="bulk-mp3-btn" class="active-mp3" onclick="setBulkFmt('mp3')">MP3</button>
+            <button id="bulk-mp4-btn" onclick="setBulkFmt('mp4')">MP4</button>
+          </div>
+          <button class="btn" onclick="bulkDownload()">⬇ Baixar tudo</button>
+          <button class="btn ghost" onclick="loadListaTxt()">Carregar lista salva</button>
+          <button class="btn ghost" onclick="document.getElementById('bulktxt').value='';bulkCount()">Limpar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ─── ARQUIVOS ─── -->
+    <div id="panel-files" class="panel">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+          <div class="card-title" style="margin:0">Arquivos baixados</div>
+          <button class="btn ghost sm" onclick="loadFiles()">↻ Atualizar</button>
+        </div>
+        <div id="flist"><div class="empty">Carregando...</div></div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ─── Sidebar ─── -->
+  <div>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+        <div class="card-title" style="margin:0">
+          Downloads ativos
+          <span id="queue-badge">0</span>
+        </div>
+        <button class="btn ghost sm" onclick="clearDone()">Limpar ok</button>
+      </div>
+      <div id="jlist" class="job-list"><div class="empty">Nenhum download</div></div>
+    </div>
+  </div>
+</div>
+
+<!-- ─── Player de Áudio (rodapé fixo) ─── -->
+<div id="audio-bar">
+  <div class="now-playing">
+    <div class="music-icon">♪</div>
+    <span id="audio-track-name" class="track-name">-</span>
+  </div>
+  <audio id="audio-el" controls autoplay></audio>
+  <button class="close-btn" onclick="closeAudio()" title="Fechar player">✕</button>
+</div>
+
+<!-- ─── Modal de Vídeo ─── -->
+<div id="video-modal" onclick="if(event.target===this)closeVideo()">
+  <div class="vbox">
+    <div class="vheader">
+      <span class="badge mp4">MP4</span>
+      <span id="video-title" class="vtitle">-</span>
+      <button class="vclose" onclick="closeVideo()">✕</button>
+    </div>
+    <video id="video-el" controls autoplay></video>
+  </div>
+</div>
+
+<div id="toasts"></div>
+
+<script>
+const $ = id => document.getElementById(id)
+
+function esc(s) {
+  if (!s) return ''
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+function fmtSize(bytes) {
+  if (bytes < 1024) return bytes + ' B'
+  if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB'
+  return (bytes / 1048576).toFixed(1) + ' MB'
+}
+
+async function api(method, url, body) {
+  const opts = { method, headers: {} }
+  if (body) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body) }
+  const r = await fetch(url, opts)
+  if (!r.ok) { const t = await r.text(); throw new Error(t || r.statusText) }
+  return r.json()
+}
+
+function toast(msg, type = 'ok') {
+  const el = document.createElement('div')
+  el.className = `toast ${type}`
+  el.textContent = msg
+  $('toasts').appendChild(el)
+  setTimeout(() => el.remove(), 4000)
+}
+
+// ── Tabs ───────────────────────────────────────────────────────────────
+function tab(name, btn) {
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'))
+  document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'))
+  $(`panel-${name}`).classList.add('active')
+  btn.classList.add('active')
+  if (name === 'files') loadFiles()
+}
+
+// ── Busca ──────────────────────────────────────────────────────────────
+async function search() {
+  const q = $('sq').value.trim()
+  if (!q) return
+  const btn = $('sbtn')
+  btn.disabled = true
+  btn.textContent = 'Buscando...'
+  $('sresults').innerHTML = '<div class="empty"><span class="spin"></span></div>'
+  try {
+    const results = await api('POST', '/api/search', { query: q })
+    if (!results.length) {
+      $('sresults').innerHTML = '<div class="empty">Nenhum resultado</div>'
+      return
+    }
+    $('sresults').innerHTML = results.map(v => `
+      <div class="result">
+        <img src="${esc(v.thumbnail)}" onerror="this.style.background='#2a2a36'" loading="lazy" />
+        <div class="info">
+          <div class="title" title="${esc(v.title)}">${esc(v.title)}</div>
+          <div class="meta">${esc(v.author)} · ${esc(v.duration)}</div>
+        </div>
+        <div class="dl-group">
+          <button class="btn sm" style="background:var(--mp3-bg);color:var(--mp3-fg)"
+            data-id="${esc(v.id)}" data-title="${esc(v.title)}" data-fmt="mp3"
+            onclick="dlVideo(this)">MP3</button>
+          <button class="btn sm" style="background:var(--mp4-bg);color:var(--mp4-fg)"
+            data-id="${esc(v.id)}" data-title="${esc(v.title)}" data-fmt="mp4"
+            onclick="dlVideo(this)">MP4</button>
+        </div>
+      </div>`).join('')
+  } catch (e) {
+    $('sresults').innerHTML = `<div class="empty" style="color:var(--err)">${esc(e.message)}</div>`
+  } finally {
+    btn.disabled = false
+    btn.textContent = 'Buscar'
+  }
+}
+
+async function dlVideo(btn) {
+  const { id, title, fmt } = btn.dataset
+  try {
+    await api('POST', '/api/download', { videoId: id, title, format: fmt })
+    toast(`⬇ ${fmt.toUpperCase()}: ${title}`)
+  } catch (e) { toast(e.message, 'err') }
+}
+
+// ── Bulk ──────────────────────────────────────────────────────────────
+let bulkFmt = 'mp3'
+function setBulkFmt(f) {
+  bulkFmt = f
+  $('bulk-mp3-btn').className = f === 'mp3' ? 'active-mp3' : ''
+  $('bulk-mp4-btn').className = f === 'mp4' ? 'active-mp4' : ''
+}
+function bulkCount() {
+  const lines = $('bulktxt').value.split('\n').map(s => s.trim()).filter(Boolean)
+  $('bulkmeta').textContent = lines.length ? `${lines.length} música${lines.length > 1 ? 's' : ''}` : ''
+}
+async function bulkDownload() {
+  const songs = $('bulktxt').value.split('\n').map(s => s.trim()).filter(Boolean)
+  if (!songs.length) { toast('Nenhuma música na lista', 'err'); return }
+  try {
+    await api('POST', '/api/download-list', { songs, format: bulkFmt })
+    toast(`✓ ${songs.length} músicas adicionadas à fila (${bulkFmt.toUpperCase()})`)
+  } catch (e) { toast(e.message, 'err') }
+}
+async function loadListaTxt() {
+  try {
+    const songs = await api('GET', '/api/lista')
+    $('bulktxt').value = songs.join('\n')
+    bulkCount()
+    toast(`Lista carregada: ${songs.length} músicas`)
+  } catch (e) { toast(e.message, 'err') }
+}
+
+// ── Jobs ──────────────────────────────────────────────────────────────
+const STATUS_LABEL = { done: '✓', error: '✗', downloading: '↓', searching: '⌕', queued: '⏳' }
+
+function renderJobs(jobs) {
+  const entries = Object.entries(jobs)
+  const active = entries.filter(([, j]) => ['downloading', 'searching', 'queued'].includes(j.status))
+  const badge = $('queue-badge')
+  badge.textContent = active.length
+  badge.style.display = active.length ? 'inline' : 'none'
+
+  if (!entries.length) { $('jlist').innerHTML = '<div class="empty">Nenhum download</div>'; return }
+
+  $('jlist').innerHTML = [...entries].reverse().map(([, j]) => `
+    <div class="job">
+      ${(j.status === 'downloading' || j.status === 'searching') ? '<span class="spin"></span>' : ''}
+      <span class="jname" title="${esc(j.title)}">${esc(j.title)}</span>
+      ${j.status === 'error' ? `<span class="jerr" title="${esc(j.error)}">${esc(j.error)}</span>` : ''}
+      ${j.status === 'downloading' && j.progress ? `<span class="jprog">${esc(j.progress)}</span>` : ''}
+      ${j.format ? `<span class="badge ${j.format}">${j.format.toUpperCase()}</span>` : ''}
+      <span class="badge ${j.status}">${STATUS_LABEL[j.status] || j.status}</span>
+      ${j.status === 'done' && j.file
+        ? `<button class="btn ghost sm"
+             data-url="/files/${encodeURIComponent(j.file)}"
+             data-name="${esc(j.title)}"
+             data-ext="${j.format || 'mp3'}"
+             onclick="playFile(this.dataset.url, this.dataset.name, this.dataset.ext)">▶</button>`
+        : ''}
+    </div>`).join('')
+}
+
+async function clearDone() {
+  const jobs = await api('GET', '/api/jobs')
+  await Promise.all(
+    Object.entries(jobs)
+      .filter(([, j]) => j.status === 'done' || j.status === 'error')
+      .map(([id]) => api('DELETE', `/api/jobs/${id}`))
+  )
+}
+
+// ── Arquivos ──────────────────────────────────────────────────────────
+async function loadFiles() {
+  try {
+    const files = await api('GET', '/api/files')
+    if (!files.length) { $('flist').innerHTML = '<div class="empty">Nenhum arquivo ainda</div>'; return }
+    $('flist').innerHTML = `<div class="file-list">${
+      files.map(f => `
+        <div class="file">
+          <span class="badge ${f.ext}">${f.ext.toUpperCase()}</span>
+          <span class="fname" title="${esc(f.name)}">${esc(f.name.replace(/\.(mp3|mp4)$/, ''))}</span>
+          <span class="fsize">${fmtSize(f.size)}</span>
+          <div class="file-actions">
+            <button class="btn ghost sm" style="color:var(--accent-h)"
+              data-url="${esc(f.url)}"
+              data-name="${esc(f.name.replace(/\.(mp3|mp4)$/, ''))}"
+              data-ext="${f.ext}"
+              onclick="playFile(this.dataset.url, this.dataset.name, this.dataset.ext)"
+              title="${f.ext === 'mp4' ? 'Assistir' : 'Ouvir'}">▶</button>
+            <a href="${esc(f.url)}" download="${esc(f.name)}" class="btn ghost sm" title="Baixar">⬇</a>
+            <button class="btn ghost sm" style="color:var(--err)"
+              data-name="${esc(f.name)}"
+              onclick="delFile(this.dataset.name)"
+              title="Excluir">✕</button>
+          </div>
+        </div>`).join('')
+    }</div>`
+  } catch (e) {
+    $('flist').innerHTML = `<div class="empty" style="color:var(--err)">${esc(e.message)}</div>`
+  }
+}
+
+async function delFile(name) {
+  if (!confirm(`Excluir "${name}"?`)) return
+  try {
+    await api('DELETE', `/api/files/${encodeURIComponent(name)}`)
+    toast('Arquivo excluído')
+    loadFiles()
+  } catch (e) { toast(e.message, 'err') }
+}
+
+// ── Player ────────────────────────────────────────────────────────────
+function playFile(url, name, ext) {
+  if (ext === 'mp4') {
+    $('video-title').textContent = name
+    const v = $('video-el')
+    v.src = url
+    $('video-modal').style.display = 'flex'
+    v.play().catch(() => {})
+  } else {
+    $('audio-track-name').textContent = name
+    const a = $('audio-el')
+    a.src = url
+    $('audio-bar').style.display = 'flex'
+    document.body.classList.add('player-open')
+    a.play().catch(() => {})
+  }
+}
+
+function closeAudio() {
+  const a = $('audio-el')
+  a.pause()
+  a.src = ''
+  $('audio-bar').style.display = 'none'
+  document.body.classList.remove('player-open')
+}
+
+function closeVideo() {
+  const v = $('video-el')
+  v.pause()
+  v.src = ''
+  $('video-modal').style.display = 'none'
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeVideo()
+})
+
+// ── Polling ───────────────────────────────────────────────────────────
+let prevDoneCount = 0
+async function poll() {
+  try {
+    const jobs = await api('GET', '/api/jobs')
+    renderJobs(jobs)
+    const doneNow = Object.values(jobs).filter(j => j.status === 'done').length
+    if (doneNow > prevDoneCount) { loadFiles(); prevDoneCount = doneNow }
+  } catch {}
+}
+
+loadFiles()
+poll()
+setInterval(poll, 2000)
+</script>
+</body>
+</html>
